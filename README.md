@@ -12,16 +12,16 @@ app says so.
 
 ## Build without a Mac
 
-`.github/workflows/build.yml` runs on GitHub's macOS runners on every push to `main`, on pull requests, and
-from **Actions > Build and test > Run workflow**. It produces three downloads on the run page:
+Every push to `main` builds the app on one of GitHub's Macs (`.github/workflows/build.yml`). The run page then
+has two downloads under **Artifacts**:
 
 | Artifact | Contents |
 | --- | --- |
 | `UNDISCOVERED-unsigned-ipa` | The app, built for a real iPhone, not signed |
 | `UNDISCOVERED-dev-unsigned-ipa` | "Undiscovered Dev": the same app plus test tools, installed separately |
-| `test-results` | The test log and a screenshot of every screen |
 
-GitHub counts macOS minutes at a higher rate than Linux for private repositories.
+Automated tests take longer, so they run only when asked: **Actions > Tests > Run workflow**, or a commit message
+containing `[test]`. That run provides `test-results`, with the log and a screenshot of every screen.
 
 ### Install the IPA
 

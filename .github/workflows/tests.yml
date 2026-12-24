@@ -1,0 +1,45 @@
+name: Tests
+
+# Started by hand from the Actions tab, or by adding [test] to a commit message.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[test]')
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - name: Run unit and UI tests
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project UNDISCOVERED.xcodeproj \
+            -scheme UNDISCOVERED \
+            -destination "id=$(scripts/simulator-id.sh)" \
+            -derivedDataPath build/simulator \
+            -resultBundlePath build/Tests.xcresult \
+            -parallel-testing-enabled NO | tee build/test.log
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            build/test.log
+            build/screenshots
