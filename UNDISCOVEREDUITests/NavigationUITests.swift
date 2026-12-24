@@ -37,6 +37,28 @@ final class NavigationUITests: XCTestCase {
         screenshot("7-privacy")
     }
 
+    func testAllowingLocationUpdatesExplore() {
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        app.launch()
+
+        let request = app.buttons["request-location"]
+        XCTAssertTrue(request.waitForExistence(timeout: 30))
+        request.tap()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow While Using App"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 15), "The system prompt did not appear")
+        allow.tap()
+
+        let start = app.buttons["start-session"]
+        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        XCTAssertFalse(start.isEnabled, "Recording does not exist yet, so Start must be disabled")
+        XCTAssertTrue(app.buttons["recenter"].exists)
+        Thread.sleep(forTimeInterval: 6)
+        screenshot("8-explore-location-allowed")
+    }
+
     private func open(_ tab: String, expecting text: String, screenshot name: String) {
         app.buttons["tab-\(tab)"].tap()
         let match = app.descendants(matching: .any)

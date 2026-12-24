@@ -9,6 +9,8 @@ struct StatCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Image(systemName: symbolName)
                 .foregroundStyle(AppColors.accent)
+                // Symbols differ in height; a fixed row keeps neighboring cards equal.
+                .frame(height: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: AppSpacing.xxs) {
                 Text(value)
