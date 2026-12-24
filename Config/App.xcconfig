@@ -1,0 +1,9 @@
+// Build settings you are likely to change. Editable in any text editor.
+
+// Must be unique to you if you sign the app with your own Apple ID.
+PRODUCT_BUNDLE_IDENTIFIER = com.undiscovered.app
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Optional. Your 10-character Apple team ID, only needed for signed Xcode builds.
+DEVELOPMENT_TEAM =

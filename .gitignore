@@ -1,0 +1,11 @@
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.ipa
+*.xcresult
+# Never commit signing material.
+*.p12
+*.mobileprovision
+*.cer
+*.p8
