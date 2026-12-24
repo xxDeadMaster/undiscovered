@@ -31,7 +31,7 @@ final class FogPainterTests: XCTestCase {
         let cyan = CGColor(srgbRed: 0.3, green: 0.7, blue: 1, alpha: 0.5)
         return FogPainter(index: index, geometry: geometry, style: FogStyle(
             fog: CGColor(srgbRed: 0.05, green: 0.06, blue: 0.08, alpha: fogAlpha),
-            edge: cyan, edgeGlow: cyan, cellLine: cyan, boundaries: boundaries, minimumHexagonPoints: 3
+            edge: cyan, edgeGlow: cyan, cellLine: cyan, boundaries: boundaries, minimumHexagonPoints: 8, minimumBlockPoints: 2
         ))
     }
 
@@ -139,6 +139,22 @@ final class FogPainterTests: XCTestCase {
         XCTAssertEqual(tile.alpha(at: .init(latitude: 41.8781, longitude: -90)), fogAlpha, accuracy: 0.01)
     }
 
+    func testLargeAreasHaveNoSpecksOfFogAtAnyZoom() throws {
+        let home = try XCTUnwrap(grid.cell(containing: Fixture.chicago, resolution: 10))
+        let painter = makePainter(grid.disk(around: home, rings: 58), boundaries: .discoveredEdge)
+        // From hexagons, through squares, to merged dots.
+        for width in [8_192.0, 40_000, 65_536, 131_072, 262_144, 524_288, 1_048_576] {
+            let tile = draw(painter, square(around: Fixture.chicago, width: width))
+            let reach = min(width / 2, 50_000) * 0.9
+            for step in 0..<400 {
+                let offset = (x: Double(step % 20) / 19 * 2 - 1, y: Double(step / 20) / 19 * 2 - 1)
+                let center = MKMapPoint(Fixture.chicago.clLocation)
+                let point = MKMapPoint(x: center.x + offset.x * reach * 0.7, y: center.y + offset.y * reach * 0.7)
+                XCTAssertEqual(tile.alpha(at: GeoCoordinate(point.coordinate)), 0, accuracy: 0.05, "Width \(width)")
+            }
+        }
+    }
+
     func testDrawingSpeedWithLargeHistories() throws {
         let home = try XCTUnwrap(grid.cell(containing: Fixture.chicago, resolution: 10))
         for (count, rings) in [(100, 6), (1_000, 19), (10_000, 58), (100_000, 183)] {
@@ -150,15 +166,19 @@ final class FogPainterTests: XCTestCase {
             let street = Date()
             _ = draw(painter, square(around: Fixture.chicago, width: 131_072))
             let city = Date()
+            _ = draw(painter, square(around: Fixture.chicago, width: 65_536))
+            let district = Date()
             _ = draw(painter, .world)
             let world = Date()
             func ms(_ from: Date, _ to: Date) -> String { String(format: "%.1f", to.timeIntervalSince(from) * 1_000) }
             print("PERF fog \(count) cells: load \(ms(start, loaded)) ms, street tile \(ms(loaded, street)) ms, "
-                + "city tile \(ms(street, city)) ms, first world tile \(ms(city, world)) ms")
+                + "city tile \(ms(street, city)) ms, first world tile \(ms(district, world)) ms, "
+                + "densest hexagon tile \(ms(city, district)) ms")
             XCTAssertEqual(painter.index.count, count)
             // Generous ceilings: they catch a design that stops scaling, not a slow test machine.
             XCTAssertLessThan(street.timeIntervalSince(loaded), 0.5)
-            XCTAssertLessThan(city.timeIntervalSince(street), 1.5)
+            XCTAssertLessThan(city.timeIntervalSince(street), 0.5)
+            XCTAssertLessThan(district.timeIntervalSince(city), 1)
         }
     }
 }

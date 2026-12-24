@@ -2,8 +2,8 @@ import MapKit
 
 /// Finds the discovered cells inside a map rectangle without scanning all of them.
 ///
-/// Close up, cells are grouped into fixed squares. Zoomed out, where a cell is smaller than a dot,
-/// cells sharing a dot are merged, so the work depends on what is visible and not on history size.
+/// Close up, cells are grouped into fixed squares. Zoomed out, where a cell is only a point or two,
+/// neighboring cells merge into dots, so the work depends on what is visible and not on history size.
 ///
 /// MapKit draws tiles on several threads at once, so every access is locked.
 final class FogCellIndex: @unchecked Sendable {
@@ -25,6 +25,13 @@ final class FogCellIndex: @unchecked Sendable {
     private struct Item {
         let cell: CellID
         let center: MKMapPoint
+        let extent: Double
+    }
+
+    struct NearbyCell: Equatable {
+        let cell: CellID
+        /// True when at least one neighbor is still fogged.
+        let isEdge: Bool
     }
 
     /// One zoom level's dots, grouped into chunks the size of a map tile.
@@ -46,7 +53,8 @@ final class FogCellIndex: @unchecked Sendable {
 
     private let lock = NSLock()
     private let maximumDetailLevels: Int
-    private var known = Set<CellID>()
+    /// Every indexed cell, with how many of its neighbors are still fogged.
+    private var foggedNeighbors: [CellID: Int] = [:]
     private var squares: [Square: [Item]] = [:]
     private var levels: [Int: DetailLevel] = [:]
     private var useCounter = 0
@@ -56,7 +64,7 @@ final class FogCellIndex: @unchecked Sendable {
         self.maximumDetailLevels = max(1, maximumDetailLevels)
     }
 
-    var count: Int { lock.withLock { known.count } }
+    var count: Int { lock.withLock { foggedNeighbors.count } }
 
     /// Width of the largest indexed cell, in map points.
     var largestCellExtent: Double { lock.withLock { largestExtent } }
@@ -67,12 +75,20 @@ final class FogCellIndex: @unchecked Sendable {
         let outlines = cells.compactMap(cache.geometry)
         return lock.withLock {
             outlines.filter { outline in
-                guard known.insert(outline.cell).inserted else { return false }
+                guard foggedNeighbors[outline.cell] == nil else { return false }
+                var fogged = outline.neighbors.count
+                for neighbor in outline.neighbors where foggedNeighbors[neighbor] != nil {
+                    foggedNeighbors[neighbor]? -= 1
+                    fogged -= 1
+                }
+                foggedNeighbors[outline.cell] = fogged
+
+                let extent = max(outline.bounds.width, outline.bounds.height)
                 let center = MKMapPoint(x: outline.bounds.midX, y: outline.bounds.midY)
                 squares[Square(center, size: Self.squareSize), default: []]
-                    .append(Item(cell: outline.cell, center: center))
+                    .append(Item(cell: outline.cell, center: center, extent: extent))
                 for level in levels.keys { levels[level]?.insert(center) }
-                largestExtent = max(largestExtent, outline.bounds.width, outline.bounds.height)
+                largestExtent = max(largestExtent, extent)
                 return true
             }
         }
@@ -80,7 +96,7 @@ final class FogCellIndex: @unchecked Sendable {
 
     func removeAll() {
         lock.withLock {
-            known = []
+            foggedNeighbors = [:]
             squares = [:]
             levels = [:]
             largestExtent = 0
@@ -88,20 +104,30 @@ final class FogCellIndex: @unchecked Sendable {
     }
 
     /// Cells that may touch the rectangle.
-    func cells(near rect: MKMapRect) -> [CellID] {
+    func cells(near rect: MKMapRect) -> [NearbyCell] {
         lock.withLock {
-            let area = rect.insetBy(dx: -largestExtent, dy: -largestExtent)
-            return items(in: squares, squareSize: Self.squareSize, area: area)
-                .flatMap { $0 }
-                .filter { area.contains($0.center) }
-                .map(\.cell)
+            items(near: rect).map { NearbyCell(cell: $0.cell, isEdge: foggedNeighbors[$0.cell] != 0) }
         }
     }
 
-    /// Merged dots covering discovered cells. `dotSize` is rounded to a power of two.
+    /// One square per cell, wide enough to meet its neighbors. Far cheaper to draw than hexagons,
+    /// and indistinguishable when a cell is only a few points wide.
+    func blocks(near rect: MKMapRect) -> [MKMapRect] {
+        lock.withLock {
+            items(near: rect).map { item in
+                MKMapRect(
+                    x: item.center.x - item.extent / 2, y: item.center.y - item.extent / 2,
+                    width: item.extent, height: item.extent
+                )
+            }
+        }
+    }
+
+    /// Merged dots covering discovered cells. Dots are at least as wide as a cell, so discovered
+    /// ground has no gaps. `dotSize` is rounded up to a power of two.
     func dots(in rect: MKMapRect, dotSize: Double) -> [MKMapRect] {
         lock.withLock {
-            let exponent = Int(log2(max(dotSize, 1)).rounded())
+            let exponent = Int(log2(max(dotSize, largestExtent, 1)).rounded(.up))
             let level = detailLevel(exponent)
             let size = level.dotSize
             return items(in: level.chunks, squareSize: size * DetailLevel.dotsPerChunk, area: rect)
@@ -109,6 +135,13 @@ final class FogCellIndex: @unchecked Sendable {
                 .map { MKMapRect(x: Double($0.x) * size, y: Double($0.y) * size, width: size, height: size) }
                 .filter { $0.intersects(rect) }
         }
+    }
+
+    private func items(near rect: MKMapRect) -> [Item] {
+        let area = rect.insetBy(dx: -largestExtent, dy: -largestExtent)
+        return items(in: squares, squareSize: Self.squareSize, area: area)
+            .flatMap { $0 }
+            .filter { area.contains($0.center) }
     }
 
     private func detailLevel(_ exponent: Int) -> DetailLevel {

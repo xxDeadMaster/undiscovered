@@ -59,6 +59,10 @@ final class FogUITests: XCTestCase {
     func testTenThousandCells() {
         XCTAssertTrue(app.buttons["developer-tools"].waitForExistence(timeout: 30))
         app.buttons["developer-tools"].tap()
+        XCTAssertTrue(app.buttons["dev-close"].waitForExistence(timeout: 5))
+        // Expand the sheet, which also loads its lower rows.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
         let fill = app.buttons["dev-10000"]
         XCTAssertTrue(fill.waitForExistence(timeout: 5))
         fill.tap()

@@ -30,8 +30,10 @@ struct DiscoveryConfiguration: Sendable {
     }
 
     struct Limits: Sendable {
-        /// Below this size on screen, cells are drawn as merged dots instead of hexagons.
-        var minimumHexagonPoints = 3.0
+        /// Below this width on screen, cells are drawn as plain squares.
+        var minimumHexagonPoints = 8.0
+        /// Below this width on screen, neighboring cells are merged into dots.
+        var minimumBlockPoints = 2.0
         /// Larger regions are not enumerated cell by cell.
         var maximumRegionCells = 6_000
         /// Bigger batches appear at once instead of fading.

@@ -44,7 +44,8 @@ final class FogLayer: NSObject, MapOverlayLayer {
             edgeGlow: edge.withAlphaComponent(edgeOpacity * 0.25).cgColor,
             cellLine: edge.withAlphaComponent(edgeOpacity * 0.4).cgColor,
             boundaries: configuration.fog.boundaries,
-            minimumHexagonPoints: configuration.limits.minimumHexagonPoints
+            minimumHexagonPoints: configuration.limits.minimumHexagonPoints,
+            minimumBlockPoints: configuration.limits.minimumBlockPoints
         )
         highlight = edge.withAlphaComponent(0.9).cgColor
         fogRenderer = FogOverlayRenderer(

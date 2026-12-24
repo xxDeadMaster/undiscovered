@@ -5,6 +5,7 @@ final class CellGeometry: Sendable {
     let cell: CellID
     let points: [MKMapPoint]
     let bounds: MKMapRect
+    let neighbors: [CellID]
 
     /// Web maps cannot show the poles. Cells beyond this latitude have no usable outline.
     static let maximumLatitude = 85.0
@@ -27,6 +28,7 @@ final class CellGeometry: Sendable {
 
         self.cell = cell
         self.points = points
+        neighbors = grid.neighbors(of: cell)
         bounds = points.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: $1, size: MKMapSize())) }
     }
 }

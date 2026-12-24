@@ -52,10 +52,20 @@ final class FogIndexTests: XCTestCase {
         XCTAssertEqual(index.count, 122)
 
         let view = try XCTUnwrap(CellGeometry(cell: chicago[0], grid: grid)).bounds.insetBy(dx: -9_000, dy: -9_000)
-        XCTAssertEqual(Set(index.cells(near: view)), Set(chicago))
-        XCTAssertEqual(Set(index.cells(near: .world)), Set(chicago + paris))
+        XCTAssertEqual(Set(index.cells(near: view).map(\.cell)), Set(chicago))
+        XCTAssertEqual(Set(index.cells(near: .world).map(\.cell)), Set(chicago + paris))
         index.removeAll()
         XCTAssertEqual(index.cells(near: .world), [])
+    }
+
+    func testOnlyCellsTouchingFogAreEdges() {
+        let index = FogCellIndex(maximumDetailLevels: 4)
+        let home = cell(41.8781, -87.6298)
+        index.insert([home], geometry: geometry)
+        XCTAssertEqual(index.cells(near: .world).map(\.isEdge), [true])
+        index.insert(grid.disk(around: home, rings: 2), geometry: geometry)
+        let inner = Set(index.cells(near: .world).filter { !$0.isEdge }.map(\.cell))
+        XCTAssertEqual(inner, Set(grid.disk(around: home, rings: 1)))
     }
 
     func testDotsMergeWhenZoomedOutAndFollowNewCells() {

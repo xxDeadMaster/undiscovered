@@ -41,8 +41,8 @@ LocalStore
   announced once per batch. It knows nothing about GPS or maps.
 - **`FogLayer`** draws one overlay covering the world. MapKit asks for visible tiles only, off the main thread,
   and caches them. Because drawing uses map coordinates, MapKit keeps the fog aligned by itself.
-- **`FogCellIndex`** finds the cells near a tile without scanning all of them. When a cell is under 3 points wide
-  it draws merged dots, so cost depends on the screen and not on the size of the history.
+- **`FogCellIndex`** finds the cells near a tile without scanning all of them. Cells become
+  plain squares below 8 points and merged dots below 2, so cost depends on the screen and not on the size of the history.
 - **A reveal** opens the permanent fog at once under a temporary overlay that fades. Only that overlay's opacity
   changes per frame. Batches over 500 cells, and devices with Reduce Motion, skip the fade.
 - **`DiscoveryConfiguration`** holds every setting: resolution, fog, animation, limits and caches.
