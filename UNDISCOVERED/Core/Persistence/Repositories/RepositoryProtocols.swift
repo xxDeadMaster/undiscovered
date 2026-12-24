@@ -7,9 +7,12 @@ protocol DiscoveryRepository: Sendable {
     func discoveredCells() async throws -> [DiscoveredCell]
     func discoveredCellCount() async throws -> Int
     func isDiscovered(_ id: CellID) async throws -> Bool
-    /// Adds the cell, or updates it if it is already known. Never creates duplicates.
+    /// Stores a batch in one transaction and returns the cells that were not stored before.
+    /// If anything fails, none of the batch is kept.
     @discardableResult
-    func recordVisit(_ visit: CellVisit) async throws -> CellVisitOutcome
+    func discover(_ discoveries: [CellDiscovery]) async throws -> [CellID]
+    /// Counts a physical visit to a stored cell.
+    func markVisited(_ id: CellID, at date: Date) async throws
 }
 
 protocol JourneyRepository: Sendable {
@@ -63,5 +66,6 @@ protocol DataManagementRepository: Sendable {
 
 enum RepositoryError: Error, Equatable {
     case journeyNotFound(Journey.ID)
+    case cellNotFound(CellID)
     case achievementNotFound(String)
 }

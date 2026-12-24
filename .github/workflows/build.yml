@@ -48,8 +48,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/package-ipa.sh
+      - run: scripts/package-ipa.sh dev
       - uses: actions/upload-artifact@v4
         with:
           name: UNDISCOVERED-unsigned-ipa
           path: build/UNDISCOVERED-unsigned.ipa
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UNDISCOVERED-dev-unsigned-ipa
+          path: build/UNDISCOVERED-dev-unsigned.ipa
+          if-no-files-found: error
+      # Fails if developer tools ever reach the production app.
+      - name: Check production app
+        run: |
+          app=Build/Products/Release-iphoneos/UNDISCOVERED.app/UNDISCOVERED
+          grep -q "Test data has its own database" "build/UNDISCOVERED-dev/derived/$app"
+          ! grep -q "Test data has its own database" "build/UNDISCOVERED/derived/$app"

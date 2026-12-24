@@ -5,7 +5,7 @@
 ```
 Features (views, view models)
    | protocols and plain values only
-Core services (tracking, achievements, statistics, location, map)
+Core services (discovery, map, tracking, achievements, statistics, location)
    | repository protocols
 LocalStore (the only code that touches SwiftData)
 ```
@@ -15,7 +15,7 @@ LocalStore (the only code that touches SwiftData)
   from the main thread, and undoes a change completely if it fails.
 - **`AppDependencies`** is the only place concrete types are chosen. There are no singletons.
 - **`TrackingState.resolve`** is the only place tracking status is decided. The UI cannot show "Exploring" unless
-  an engine accepted a session.
+  a recorder accepted a session.
 
 ## Decisions worth knowing
 
@@ -29,21 +29,49 @@ LocalStore (the only code that touches SwiftData)
 | A failed database open shows an error | Falling back to temporary storage would lose data silently |
 | Uniqueness instead of database indexes | SwiftData's `#Index` needs iOS 18; unique IDs are already looked up efficiently |
 
-## Connecting Phase 2: fog
+## Discovery and fog
 
-1. Implement `GeographicCellIndexing` with H3.
-2. Implement `MapOverlayLayer` with the fog overlay and its renderer. It is told when the visible area changes.
-3. Call `attach(_:)` on the `MapCoordinator` that `ExploreViewModel` owns (its initializer accepts one).
+```
+DiscoveryEngine  --events-->  MapCoordinator  -->  FogLayer  -->  MapKit tiles
+   |        \-- events -->  ExploreViewModel (numbers)
+LocalStore
+```
 
-## Connecting Phase 3: discovery
+- **`DiscoveryEngine`** is an actor holding every stored cell's state in memory. Changes are saved first, then
+  announced once per batch. It knows nothing about GPS or maps.
+- **`FogLayer`** draws one overlay covering the world. MapKit asks for visible tiles only, off the main thread,
+  and caches them. Because drawing uses map coordinates, MapKit keeps the fog aligned by itself.
+- **`FogCellIndex`** finds the cells near a tile without scanning all of them. When a cell is under 3 points wide
+  it draws merged dots, so cost depends on the screen and not on the size of the history.
+- **A reveal** opens the permanent fog at once under a temporary overlay that fades. Only that overlay's opacity
+  changes per frame. Batches over 500 cells, and devices with Reduce Motion, skip the fade.
+- **`DiscoveryConfiguration`** holds every setting: resolution, fog, animation, limits and caches.
+
+Discovered and visited are separate. `visitCount` 0 means discovered. This fits the Phase 1 database unchanged,
+so no migration is needed.
+
+### Changing the resolution
+
+Each H3 ID contains its resolution. After a change, stored cells keep opening the fog at their original size. A
+small cell inside a discovered large one already counts as discovered. The reverse, a large cell discovered over
+stored small ones, would count their shared area twice, so convert stored cells before lowering the resolution.
+
+### Test data
+
+Developer tools compile only with the `DEVELOPER_TOOLS` flag. They write to a second database through a second
+engine, and mark each cell `developmentTest`, which statistics ignore. The build fails if the tools reach the
+production app.
+
+## Connecting Phase 3: GPS
 
 1. Implement `LocationSampleProviding` for GPS readings and `BackgroundLocationAuthorizing` for Always access.
-2. Implement `DiscoveryEngineProtocol`, writing through `DiscoveryRepository` and `JourneyRepository`.
-3. Pass it to `AppDependencies.live(store:engine:)`. The session button, status and achievements then work.
-4. Listen to `events` to refresh screens while a session runs. Today screens reload when their tab opens.
+2. Implement `SessionRecorderProtocol` and pass it to `AppDependencies.live(store:testStore:recorder:)`.
+3. For each validated reading, call `engine.grid.cells(along:resolution:)` with the last two positions, then
+   `engine.discover(_:type:journeyID:)`, then `markVisited(_:)` where the visit rules are met.
+4. The map, animation and Explore numbers update by themselves. Screens in other tabs reload when opened.
 5. `refreshStats()` reads every cell. Before histories reach tens of thousands, update totals incrementally.
 6. A session interrupted by the app closing is not restored yet. Unfinished journeys are stored with their
-   status, so the engine can find and resume or complete them.
+   status, so the recorder can find and resume or complete them.
 
 ## Changing the database
 

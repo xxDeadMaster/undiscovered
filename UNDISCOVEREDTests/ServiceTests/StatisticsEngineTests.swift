@@ -11,7 +11,7 @@ final class StatisticsEngineTests: XCTestCase {
 
     func testTotals() {
         let stats = engine.stats(
-            cells: [Fixture.cell("a", visits: 3, area: 100), Fixture.cell("b", visits: 1, area: 50)],
+            cells: [Fixture.cell(1, visits: 3, area: 100), Fixture.cell(2, visits: 1, area: 50)],
             journeys: [
                 Journey(startDate: Fixture.date, distanceMeters: 1_000, status: .completed),
                 Journey(startDate: Fixture.date, distanceMeters: 500, status: .completed),
@@ -30,6 +30,11 @@ final class StatisticsEngineTests: XCTestCase {
         XCTAssertEqual(stats.countries, 1)
         XCTAssertEqual(stats.cities, 2)
         XCTAssertEqual(stats.neighborhoods, 1)
+    }
+
+    func testDevelopmentTestCellsAreNeverCounted() {
+        let stats = engine.stats(cells: [Fixture.cell(1, type: .developmentTest)], journeys: [], places: [])
+        XCTAssertEqual(stats, .empty)
     }
 
     func testWorldFractionStaysBetweenZeroAndOne() {

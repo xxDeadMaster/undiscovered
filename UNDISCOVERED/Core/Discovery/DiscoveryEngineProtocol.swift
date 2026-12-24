@@ -1,31 +1,58 @@
 import Foundation
 
-/// Records exploration. Phase 3 supplies the real engine; screens only ever see this protocol.
+/// Tells the map and screens what changed.
+enum DiscoveryEvent: Equatable, Sendable {
+    /// One batch of newly revealed cells. Repeat discoveries are never reported.
+    case discovered([CellID])
+    case visited(CellID)
+    /// Stored data was replaced or deleted. Read everything again.
+    case reloaded
+}
+
+struct DiscoveryStatistics: Equatable, Sendable {
+    var discoveredCells = 0
+    var visitedCells = 0
+    /// Total area of discovered cells. Includes water, so it is not a land area.
+    var areaSquareMeters: Double = 0
+    /// Cells first discovered since the app opened.
+    var newThisSession = 0
+}
+
+struct RegionProgress: Equatable, Sendable {
+    let discovered: Int
+    /// Nil when the region is too large to count cell by cell.
+    let total: Int?
+}
+
+enum DiscoveryError: Error, Equatable {
+    case notDiscovered(CellID)
+}
+
+/// Knows which cells are discovered. Independent of GPS and of the map.
+///
+/// Phase 3 calls `discover` with cells from validated positions (use `grid.cells(along:)` for a
+/// route), then `markVisited` for cells that meet its visit rules.
 protocol DiscoveryEngineProtocol: Sendable {
-    var availability: DiscoveryEngineAvailability { get }
-    var events: AsyncStream<DiscoveryEvent> { get }
+    var grid: any GeographicGrid { get }
+    var configuration: DiscoveryConfiguration { get }
 
-    func startSession() async throws -> Journey.ID
-    func pauseSession(_ id: Journey.ID) async throws
-    func resumeSession(_ id: Journey.ID) async throws
-    func endSession(_ id: Journey.ID) async throws
-}
+    /// Reveals cells in one transaction and returns only the ones that are new.
+    @discardableResult
+    func discover(_ cells: [CellID], type: DiscoveryType, journeyID: Journey.ID?) async throws -> [CellID]
 
-/// Geographic index. Phase 2/3 will implement this with H3.
-protocol GeographicCellIndexing: Sendable {
-    func cellID(containing coordinate: GeoCoordinate) -> CellID?
-    func boundary(of cellID: CellID) -> [GeoCoordinate]
-    func areaSquareMeters(of cellID: CellID) -> Double
-}
+    /// Records a physical visit. The cell must already be discovered.
+    func markVisited(_ cell: CellID) async throws
 
-/// Phase 1 engine: states plainly that recording does not exist yet, and records nothing.
-struct UnimplementedDiscoveryEngine: DiscoveryEngineProtocol {
-    let availability = DiscoveryEngineAvailability.notImplemented
+    func state(of cell: CellID) async throws -> CellState
+    func allDiscoveredCells() async throws -> [CellID]
+    /// Stored cells whose center lies in the region.
+    func discoveredCells(in region: GeoRegion) async throws -> [CellID]
+    /// Nil when the region is too large to list.
+    func undiscoveredCells(in region: GeoRegion) async throws -> [CellID]?
+    func statistics() async throws -> DiscoveryStatistics
+    func progress(in region: GeoRegion) async throws -> RegionProgress
 
-    var events: AsyncStream<DiscoveryEvent> { AsyncStream { $0.finish() } }
-
-    func startSession() async throws -> Journey.ID { throw DiscoveryEngineError.notImplemented }
-    func pauseSession(_ id: Journey.ID) async throws { throw DiscoveryEngineError.notImplemented }
-    func resumeSession(_ id: Journey.ID) async throws { throw DiscoveryEngineError.notImplemented }
-    func endSession(_ id: Journey.ID) async throws { throw DiscoveryEngineError.notImplemented }
+    /// Forgets what is in memory and reads storage again, after data was deleted elsewhere.
+    func reload() async throws
+    func events() async -> AsyncStream<DiscoveryEvent>
 }

@@ -24,7 +24,7 @@ enum MapPresentation: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Flat elevation keeps every overlay, including Phase 2's fog, on a single plane.
+    /// Flat elevation keeps the fog on the same plane as the ground.
     @MainActor
     func makeConfiguration() -> MKMapConfiguration {
         switch self {

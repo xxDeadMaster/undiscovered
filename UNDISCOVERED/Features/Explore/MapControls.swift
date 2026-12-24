@@ -32,6 +32,14 @@ struct MapControls: View {
             }
             .mapSurface(radius: AppRadius.control)
 
+            // Appears only when there is something to undo.
+            if map.isTurned {
+                Button(action: map.faceNorth) { icon("location.north.line.fill") }
+                    .mapSurface(radius: AppRadius.control)
+                    .accessibilityLabel("Face north")
+                    .accessibilityIdentifier("face-north")
+            }
+
             // Without permission there is no position to return to, so the button is left out.
             if canRecenter {
                 Button(action: map.recenter) {

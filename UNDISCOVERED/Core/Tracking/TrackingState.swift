@@ -24,7 +24,7 @@ enum TrackingState: Equatable, Sendable {
     /// The one place tracking status is decided, so the UI can never disagree with reality.
     static func resolve(
         permission: LocationPermissionState,
-        engine: DiscoveryEngineAvailability,
+        recorder: SessionRecorderAvailability,
         settings: TrackingSettings,
         session: SessionPhase
     ) -> TrackingState {
@@ -37,7 +37,7 @@ enum TrackingState: Equatable, Sendable {
         case .whenInUse, .always: break
         }
 
-        guard engine == .available else { return .unavailable(.recordingNotImplemented) }
+        guard recorder == .available else { return .unavailable(.recordingNotImplemented) }
         if settings.trackingPaused { return .paused }
 
         switch session {

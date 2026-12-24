@@ -5,14 +5,15 @@ import XCTest
 final class ViewModelTests: XCTestCase {
     private func makeExplore(
         permission: LocationPermissionState,
-        engine: any DiscoveryEngineProtocol = UnimplementedDiscoveryEngine(),
+        recorder: any SessionRecorderProtocol = UnimplementedSessionRecorder(),
         repository: MockRepository = MockRepository()
     ) -> (ExploreViewModel, MockLocationService) {
         let location = MockLocationService(permission)
-        let tracking = TrackingController(location: location, engine: engine, settingsRepository: repository)
+        let tracking = TrackingController(location: location, recorder: recorder, settingsRepository: repository)
         return (
             ExploreViewModel(
-                statistics: repository, location: location, tracking: tracking, formatter: .testMetric
+                discovery: DiscoverySource(real: DiscoveryEngine(repository: repository)),
+                location: location, tracking: tracking, formatter: .testMetric
             ),
             location
         )
@@ -33,8 +34,8 @@ final class ViewModelTests: XCTestCase {
         }
     }
 
-    func testExploreSessionControlsFollowTheEngine() async {
-        let (viewModel, _) = makeExplore(permission: .whenInUse(.precise), engine: MockDiscoveryEngine())
+    func testExploreSessionControlsFollowTheRecorder() async {
+        let (viewModel, _) = makeExplore(permission: .whenInUse(.precise), recorder: MockSessionRecorder())
         XCTAssertEqual(viewModel.sessionControl, .start)
         await viewModel.startSession()
         XCTAssertEqual(viewModel.sessionControl, .active)
@@ -43,6 +44,47 @@ final class ViewModelTests: XCTestCase {
         await viewModel.endSession()
         XCTAssertEqual(viewModel.sessionControl, .start)
         XCTAssertNil(viewModel.errorMessage)
+    }
+
+    func testExploreCountsComeFromTheEngine() async throws {
+        let repository = MockRepository()
+        let engine = DiscoveryEngine(repository: repository)
+        let cell = try XCTUnwrap(engine.grid.cell(containing: Fixture.chicago, resolution: 10))
+        try await engine.discover(engine.grid.disk(around: cell, rings: 1), type: .manualSession)
+        try await engine.markVisited(cell)
+        let (viewModel, _) = makeExplore(permission: .denied, repository: repository)
+        await viewModel.refresh()
+        XCTAssertEqual(viewModel.stats.discoveredCells, 7)
+        XCTAssertEqual(viewModel.stats.visitedCells, 1)
+        XCTAssertEqual(viewModel.regionText, "–", "No count is shown before the map reports a region")
+    }
+
+    func testTestDataStaysOutOfRealDiscoveries() async throws {
+        let (realStorage, testStorage) = (MockRepository(), MockRepository())
+        let source = DiscoverySource(
+            real: DiscoveryEngine(repository: realStorage),
+            test: TestDiscoveries(repository: testStorage, dataManagement: testStorage)
+        )
+        let cell = try XCTUnwrap(source.real.grid.cell(containing: Fixture.chicago, resolution: 10))
+        try await source.test?.discover([cell])
+
+        let real = try await source.real.statistics()
+        XCTAssertEqual(real, DiscoveryStatistics())
+        let stored = await testStorage.cells[cell]
+        XCTAssertEqual(stored?.discoveryType, .developmentTest)
+
+        source.setShowsTestData(true)
+        let shown = try await source.active.statistics()
+        XCTAssertEqual(shown.discoveredCells, 1)
+        try await source.test?.reset()
+        let afterReset = try await source.active.statistics()
+        XCTAssertEqual(afterReset.discoveredCells, 0)
+    }
+
+    func testProductionBuildsCannotShowTestData() {
+        let source = DiscoverySource(real: DiscoveryEngine(repository: MockRepository()))
+        source.setShowsTestData(true)
+        XCTAssertFalse(source.showsTestData)
     }
 
     func testMyWorldEmptyState() async {
@@ -103,11 +145,13 @@ final class ViewModelTests: XCTestCase {
     func testDeletingDataResetsLiveSettings() async throws {
         let repository = MockRepository()
         let tracking = TrackingController(
-            location: MockLocationService(.denied), engine: UnimplementedDiscoveryEngine(),
+            location: MockLocationService(.denied), recorder: UnimplementedSessionRecorder(),
             settingsRepository: repository
         )
         try await tracking.updateSettings { $0.trackingPaused = true }
-        let viewModel = PrivacyViewModel(dataManagement: repository, tracking: tracking)
+        let viewModel = PrivacyViewModel(
+            dataManagement: repository, discovery: DiscoveryEngine(repository: repository), tracking: tracking
+        )
         await viewModel.deleteAllData()
         XCTAssertEqual(viewModel.deletionResult, .deleted)
         XCTAssertEqual(tracking.settings, .default)

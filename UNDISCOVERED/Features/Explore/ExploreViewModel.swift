@@ -4,23 +4,24 @@ import Observation
 @MainActor
 @Observable
 final class ExploreViewModel {
-    private(set) var stats: ExplorerStats = .empty
+    private(set) var stats = DiscoveryStatistics()
+    private(set) var regionProgress: RegionProgress?
     private(set) var errorMessage: String?
 
     let map: MapCoordinator
+    let discovery: DiscoverySource
     let formatter: MetricFormatter
-    @ObservationIgnored private let statistics: any StatisticsRepository
     private let location: any LocationServiceProtocol
     private let tracking: TrackingController
 
     init(
-        statistics: any StatisticsRepository,
+        discovery: DiscoverySource,
         location: any LocationServiceProtocol,
         tracking: TrackingController,
         formatter: MetricFormatter,
         map: MapCoordinator? = nil
     ) {
-        self.statistics = statistics
+        self.discovery = discovery
         self.location = location
         self.tracking = tracking
         self.formatter = formatter
@@ -29,6 +30,14 @@ final class ExploreViewModel {
 
     var trackingState: TrackingState { tracking.state }
     var permissionState: LocationPermissionState { location.permissionState }
+
+    /// "12 of 340" when the visible cells can be counted, otherwise just the discovered count.
+    var regionText: String {
+        guard let regionProgress else { return "–" }
+        let discovered = formatter.count(regionProgress.discovered)
+        guard let total = regionProgress.total else { return discovered }
+        return "\(discovered) of \(formatter.count(total))"
+    }
 
     /// Which session control to offer. Buttons appear only when they do something real.
     var sessionControl: SessionControl {
@@ -49,12 +58,25 @@ final class ExploreViewModel {
         }
     }
 
-    func load() async {
+    /// Shows the active engine on the map and keeps the numbers current until cancelled.
+    func followDiscoveries() async {
+        let engine = discovery.active
+        map.show(engine)
+        let events = await engine.events()
+        await refresh()
+        for await _ in events { await refresh() }
+    }
+
+    func refresh() async {
+        let engine = discovery.active
         do {
-            stats = try await statistics.refreshStats()
+            stats = try await engine.statistics()
+            if let region = map.visibleRegion { regionProgress = try await engine.progress(in: region) }
             errorMessage = nil
+        } catch is CancellationError {
+            return
         } catch {
-            errorMessage = "Your totals couldn't be loaded."
+            errorMessage = "Your discoveries couldn't be loaded."
         }
     }
 
@@ -63,10 +85,7 @@ final class ExploreViewModel {
     func startSession() async { await perform { try await self.tracking.startSession() } }
     func pauseSession() async { await perform { try await self.tracking.pauseSession() } }
     func resumeSession() async { await perform { try await self.tracking.resumeSession() } }
-    func endSession() async {
-        await perform { try await self.tracking.endSession() }
-        if errorMessage == nil { await load() }
-    }
+    func endSession() async { await perform { try await self.tracking.endSession() } }
 
     private func perform(_ action: () async throws -> Void) async {
         do {

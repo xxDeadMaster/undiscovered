@@ -7,9 +7,9 @@ struct ExplorePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             HStack(alignment: .top) {
-                stat(viewModel.formatter.count(viewModel.stats.discoveredCells), "Cells found")
-                stat(viewModel.formatter.area(squareMeters: viewModel.stats.discoveredAreaSquareMeters), "Area")
-                stat(viewModel.formatter.distance(meters: viewModel.stats.distanceMeters), "Distance")
+                stat(viewModel.formatter.count(viewModel.stats.discoveredCells), "Discovered", "discovered")
+                stat(viewModel.formatter.count(viewModel.stats.visitedCells), "Visited", "visited")
+                stat(viewModel.regionText, "In view", "in-view")
             }
             if let message = viewModel.errorMessage {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
@@ -23,7 +23,7 @@ struct ExplorePanel: View {
         .animation(AppMotion.standard, value: viewModel.sessionControl)
     }
 
-    private func stat(_ value: String, _ label: String) -> some View {
+    private func stat(_ value: String, _ label: String, _ identifier: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(AppTypography.compactNumber)
@@ -36,6 +36,7 @@ struct ExplorePanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("stat-\(identifier)")
     }
 
     @ViewBuilder

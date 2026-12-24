@@ -40,43 +40,97 @@ final class LocalStoreTests: XCTestCase {
         XCTAssertEqual(profile.name, "Nova")
     }
 
-    func testRepeatVisitsNeverDuplicateACell() async throws {
+    func testRepeatDiscoveriesNeverDuplicateACell() async throws {
         let store = try await makeStore()
-        let earlier = Fixture.date.addingTimeInterval(-60)
-        let later = Fixture.date.addingTimeInterval(60)
-
-        let first = try await store.recordVisit(Fixture.visit("a"))
-        let second = try await store.recordVisit(Fixture.visit("a", at: later))
-        try await store.recordVisit(Fixture.visit("a", at: earlier))
-
+        let first = try await store.discover([Fixture.discovery(1), Fixture.discovery(2), Fixture.discovery(1)])
+        let second = try await store.discover([Fixture.discovery(2, at: .distantFuture), Fixture.discovery(3)])
         let cells = try await store.discoveredCells()
-        XCTAssertEqual(first, .newlyDiscovered)
-        XCTAssertEqual(second, .revisited)
-        XCTAssertEqual(cells.count, 1)
-        XCTAssertEqual(cells.first?.visitCount, 3)
-        XCTAssertEqual(cells.first?.firstDiscoveredAt, earlier)
-        XCTAssertEqual(cells.first?.lastVisitedAt, later)
+        XCTAssertEqual(first.map(\.rawValue), [1, 2])
+        XCTAssertEqual(second.map(\.rawValue), [3])
+        XCTAssertEqual(cells.count, 3)
+        XCTAssertEqual(cells.first { $0.id.rawValue == 2 }?.firstDiscoveredAt, Fixture.date)
     }
 
-    func testConcurrentVisitsNeverDuplicateACell() async throws {
+    func testConcurrentDiscoveriesNeverDuplicateACell() async throws {
         let store = try await makeStore()
-        try await withThrowingTaskGroup(of: Void.self) { group in
+        let added = try await withThrowingTaskGroup(of: Int.self) { group in
             for _ in 0..<50 {
-                group.addTask { try await store.recordVisit(Fixture.visit("a")) }
+                group.addTask { try await store.discover([Fixture.discovery(1)]).count }
             }
-            try await group.waitForAll()
+            return try await group.reduce(0, +)
         }
-        let cells = try await store.discoveredCells()
-        XCTAssertEqual(cells.count, 1)
-        XCTAssertEqual(cells.first?.visitCount, 50)
+        let count = try await store.discoveredCellCount()
+        XCTAssertEqual(added, 1)
+        XCTAssertEqual(count, 1)
+    }
+
+    func testDiscoveredIsNotVisitedUntilMarked() async throws {
+        let store = try await makeStore()
+        try await store.discover([Fixture.discovery(1)])
+        let discovered = try await store.discoveredCells().first
+        XCTAssertEqual(discovered?.state, .discovered)
+        XCTAssertNil(discovered?.lastVisitedAt)
+
+        let visit = Fixture.date.addingTimeInterval(60)
+        try await store.markVisited(CellID(rawValue: 1), at: visit)
+        try await store.markVisited(CellID(rawValue: 1), at: Fixture.date)
+        let visited = try await store.discoveredCells().first
+        XCTAssertEqual(visited?.state, .visited)
+        XCTAssertEqual(visited?.visitCount, 2)
+        XCTAssertEqual(visited?.lastVisitedAt, visit)
+    }
+
+    func testMarkingAnUnknownCellVisitedFails() async throws {
+        let store = try await makeStore()
+        do {
+            try await store.markVisited(CellID(rawValue: 9), at: Fixture.date)
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? RepositoryError, .cellNotFound(CellID(rawValue: 9)))
+        }
+    }
+
+    func testDiscoveriesSurviveReopeningTheDatabase() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let configuration = DatabaseConfiguration.file(folder.appendingPathComponent("test.store"))
+        let grid = H3GridManager()
+        let cell = try XCTUnwrap(grid.cell(containing: Fixture.chicago, resolution: 10))
+        do {
+            let engine = DiscoveryEngine(repository: try await PersistenceController.openStore(configuration))
+            try await engine.discover(grid.disk(around: cell, rings: 1), type: .manualSession)
+            try await engine.markVisited(cell)
+        }
+
+        let reopened = DiscoveryEngine(repository: try await PersistenceController.openStore(configuration))
+        let stats = try await reopened.statistics()
+        let state = try await reopened.state(of: cell)
+        XCTAssertEqual(stats.discoveredCells, 7)
+        XCTAssertEqual(stats.visitedCells, 1)
+        XCTAssertEqual(stats.newThisSession, 0, "Earlier discoveries are not new")
+        XCTAssertEqual(state, .visited)
+    }
+
+    func testLargeBatchIsStoredOnce() async throws {
+        let store = try await makeStore()
+        let batch = (1...10_000).map { Fixture.discovery($0) }
+        let start = Date()
+        let added = try await store.discover(batch).count
+        print("PERF store 10,000 cells: \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+        let secondStart = Date()
+        let repeated = try await store.discover(batch).count
+        print("PERF reject 10,000 duplicates: \(Int(Date().timeIntervalSince(secondStart) * 1000)) ms")
+        XCTAssertEqual(added, 10_000)
+        XCTAssertEqual(repeated, 0)
     }
 
     func testJourneySaveUpdatesInPlaceAndCountsItsCells() async throws {
         let store = try await makeStore()
         var journey = Journey(startDate: Fixture.date)
         try await store.saveJourney(journey)
-        try await store.recordVisit(Fixture.visit("a", journeyID: journey.id))
-        try await store.recordVisit(Fixture.visit("b", journeyID: journey.id))
+        try await store.discover([Fixture.discovery(1, journeyID: journey.id)])
+        try await store.discover([Fixture.discovery(2, journeyID: journey.id)])
 
         journey.status = .completed
         journey.distanceMeters = 2_000
@@ -92,7 +146,7 @@ final class LocalStoreTests: XCTestCase {
         let store = try await makeStore()
         let journey = Journey(startDate: Fixture.date)
         try await store.saveJourney(journey)
-        try await store.recordVisit(Fixture.visit("a", journeyID: journey.id))
+        try await store.discover([Fixture.discovery(1, journeyID: journey.id)])
         let samples = [30.0, 10.0, 20.0].map { offset in
             LocationSample(
                 coordinate: GeoCoordinate(latitude: 41.88, longitude: -87.63),
@@ -106,7 +160,7 @@ final class LocalStoreTests: XCTestCase {
 
         try await store.deleteJourney(id: journey.id)
         let journeys = try await store.journeys()
-        let isDiscovered = try await store.isDiscovered("a")
+        let isDiscovered = try await store.isDiscovered(CellID(rawValue: 1))
         XCTAssertEqual(journeys, [])
         XCTAssertTrue(isDiscovered)
 
@@ -115,11 +169,11 @@ final class LocalStoreTests: XCTestCase {
         XCTAssertEqual(remaining, 0)
     }
 
-    func testVisitToAnUnknownJourneySavesNothing() async throws {
+    func testDiscoveryDuringAnUnknownJourneySavesNothing() async throws {
         let store = try await makeStore()
         let missing = UUID()
         do {
-            try await store.recordVisit(Fixture.visit("a", journeyID: missing))
+            try await store.discover([Fixture.discovery(1, journeyID: missing)])
             XCTFail("Expected an error")
         } catch {
             XCTAssertEqual(error as? RepositoryError, .journeyNotFound(missing))
@@ -144,8 +198,8 @@ final class LocalStoreTests: XCTestCase {
 
     func testStatsComeFromStoredRecordsAndAreCached() async throws {
         let store = try await makeStore()
-        try await store.recordVisit(Fixture.visit("a"))
-        try await store.recordVisit(Fixture.visit("b"))
+        try await store.discover([Fixture.discovery(1)])
+        try await store.discover([Fixture.discovery(2)])
         try await store.saveJourney(Journey(startDate: Fixture.date, distanceMeters: 750, status: .completed))
         try await store.recordPlace(Fixture.place("us", .country))
         try await store.recordPlace(Fixture.place("us", .country))
@@ -163,7 +217,7 @@ final class LocalStoreTests: XCTestCase {
         let store = try await makeStore()
         let journey = Journey(startDate: Fixture.date)
         try await store.saveJourney(journey)
-        try await store.recordVisit(Fixture.visit("a", journeyID: journey.id))
+        try await store.discover([Fixture.discovery(1, journeyID: journey.id)])
         try await store.recordPlace(Fixture.place("us", .country))
         try await store.registerAchievements(AchievementCatalog.all)
         try await store.saveTrackingSettings(TrackingSettings(trackingPaused: true))

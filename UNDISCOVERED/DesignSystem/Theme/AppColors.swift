@@ -5,6 +5,8 @@ enum AppColors {
     static let background = Color(hex: 0x090B0F)
     static let surface = Color(hex: 0x12161D)
     static let card = Color(hex: 0x191F28)
+    /// Deep charcoal over undiscovered ground.
+    static let fog = Color(hex: 0x0C1015)
     static let hairline = Color(hex: 0xF5F7FA).opacity(0.08)
 
     static let textPrimary = Color(hex: 0xF5F7FA)

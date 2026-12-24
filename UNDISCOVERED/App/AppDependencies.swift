@@ -3,7 +3,7 @@ import Foundation
 /// Everything the features need, passed in explicitly. Tests build one with mocks.
 @MainActor
 struct AppDependencies {
-    let discoveries: any DiscoveryRepository
+    let discovery: DiscoverySource
     let journeys: any JourneyRepository
     let places: any PlaceRepository
     let statistics: any StatisticsRepository
@@ -14,14 +14,19 @@ struct AppDependencies {
     let tracking: TrackingController
     let formatter: MetricFormatter
 
-    /// Phase 3 connects the real engine here, by passing a different `engine`.
+    /// Phase 3 connects GPS recording here, by passing a different `recorder`.
+    /// `testStore` is nil in builds without developer tools.
     static func live(
         store: LocalStore,
-        engine: any DiscoveryEngineProtocol = UnimplementedDiscoveryEngine()
+        testStore: LocalStore? = nil,
+        recorder: any SessionRecorderProtocol = UnimplementedSessionRecorder()
     ) -> AppDependencies {
         let location = LocationManager()
         return AppDependencies(
-            discoveries: store,
+            discovery: DiscoverySource(
+                real: DiscoveryEngine(repository: store),
+                test: testStore.map { TestDiscoveries(repository: $0, dataManagement: $0) }
+            ),
             journeys: store,
             places: store,
             statistics: store,
@@ -29,7 +34,7 @@ struct AppDependencies {
             dataManagement: store,
             achievements: AchievementService(achievements: store, statistics: store),
             location: location,
-            tracking: TrackingController(location: location, engine: engine, settingsRepository: store),
+            tracking: TrackingController(location: location, recorder: recorder, settingsRepository: store),
             formatter: MetricFormatter(units: .preferred(for: .current))
         )
     }

@@ -28,6 +28,8 @@ enum DatabaseMigrationPlan: SchemaMigrationPlan {
 enum DatabaseConfiguration: Sendable {
     /// The app's permanent on-device database.
     case onDevice
+    /// Developer-tool discoveries, in a file of their own. Real data never touches it.
+    case developmentTests
     /// A database file at a specific place, for tests that reopen it.
     case file(URL)
     /// Discarded when released. For tests only.
@@ -37,6 +39,8 @@ enum DatabaseConfiguration: Sendable {
         switch self {
         case .onDevice:
             ModelConfiguration("Undiscovered", schema: schema, cloudKitDatabase: .none)
+        case .developmentTests:
+            ModelConfiguration("UndiscoveredDevelopmentTests", schema: schema, cloudKitDatabase: .none)
         case .file(let url):
             ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
         case .inMemory:

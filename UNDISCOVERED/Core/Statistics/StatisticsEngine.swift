@@ -7,6 +7,7 @@ struct StatisticsEngine: Sendable {
         journeys: [Journey],
         places: [VisitedPlace]
     ) -> ExplorerStats {
+        let cells = cells.filter { $0.discoveryType != .developmentTest }
         // Sessions still in progress are not part of the lifetime record yet.
         let completed = journeys.filter { $0.status == .completed }
         let placeCounts = Dictionary(grouping: places, by: \.category).mapValues { Set($0.map(\.id)).count }

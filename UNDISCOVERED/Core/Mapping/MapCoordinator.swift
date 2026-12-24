@@ -7,10 +7,17 @@ import Observation
 final class MapCoordinator: NSObject {
     private(set) var presentation = MapConfiguration.defaultPresentation
     private(set) var isFollowingUser = false
+    /// True when the map is rotated or tilted away from north-up.
+    private(set) var isTurned = false
+    /// What the map shows. Updated when a movement ends, not on every frame.
+    private(set) var visibleRegion: GeoRegion?
+    private(set) var center: GeoCoordinate?
 
     @ObservationIgnored private weak var mapView: MKMapView?
     @ObservationIgnored private var layers: [any MapOverlayLayer] = []
     @ObservationIgnored private var hasCenteredOnUser = false
+    @ObservationIgnored private(set) var fog: FogLayer?
+    @ObservationIgnored private var discoveryUpdates: Task<Void, Never>?
 
     // MARK: Connecting
 
@@ -24,6 +31,29 @@ final class MapCoordinator: NSObject {
     func attach(_ layer: any MapOverlayLayer) {
         layers.append(layer)
         addOverlays(of: layer)
+    }
+
+    /// Shows an engine's discoveries as openings in the fog and keeps them current.
+    /// Calling it again switches the map to another engine.
+    func show(_ engine: any DiscoveryEngineProtocol) {
+        let fog = fog ?? makeFog(for: engine)
+        let previous = discoveryUpdates
+        previous?.cancel()
+        discoveryUpdates = Task { [weak self] in
+            // Let the previous engine finish first, so its cells cannot land on this one's map.
+            await previous?.value
+            // Listen first, then read, so nothing discovered in between is missed.
+            let events = await engine.events()
+            await self?.showAll(from: engine, in: fog)
+            for await event in events {
+                guard !Task.isCancelled else { return }
+                switch event {
+                case .discovered(let cells): await fog.reveal(cells)
+                case .reloaded: await self?.showAll(from: engine, in: fog)
+                case .visited: break
+                }
+            }
+        }
     }
 
     // MARK: Intents
@@ -52,20 +82,68 @@ final class MapCoordinator: NSObject {
     func zoomIn() { zoom(by: 1 / MapConfiguration.zoomFactor) }
     func zoomOut() { zoom(by: MapConfiguration.zoomFactor) }
 
+    func faceNorth() {
+        changeCamera { camera in
+            camera.heading = 0
+            camera.pitch = 0
+        }
+    }
+
+    func move(to coordinate: GeoCoordinate, distanceMeters: Double, animated: Bool) {
+        mapView?.setUserTrackingMode(.none, animated: false)
+        mapView?.setCamera(
+            MKMapCamera(
+                lookingAtCenter: coordinate.clLocation,
+                fromDistance: distanceMeters,
+                pitch: 0,
+                heading: 0
+            ),
+            animated: animated
+        )
+    }
+
     // MARK: Private
 
+    private func makeFog(for engine: any DiscoveryEngineProtocol) -> FogLayer {
+        let layer = FogLayer(grid: engine.grid, configuration: engine.configuration)
+        fog = layer
+        attach(layer)
+        return layer
+    }
+
+    private func showAll(from engine: any DiscoveryEngineProtocol, in fog: FogLayer) async {
+        // On failure the map stays fully fogged. The Explore panel reports the same error.
+        let cells = (try? await engine.allDiscoveredCells()) ?? []
+        guard !Task.isCancelled else { return }
+        await fog.show(cells)
+    }
+
     private func zoom(by factor: Double) {
+        changeCamera { camera in
+            let range = MapConfiguration.cameraDistanceRange
+            camera.centerCoordinateDistance = min(
+                max(camera.centerCoordinateDistance * factor, range.lowerBound),
+                range.upperBound
+            )
+        }
+    }
+
+    private func changeCamera(_ change: (MKMapCamera) -> Void) {
         guard let mapView, let camera = mapView.camera.copy() as? MKMapCamera else { return }
-        let range = MapConfiguration.cameraDistanceRange
-        camera.centerCoordinateDistance = min(
-            max(camera.centerCoordinateDistance * factor, range.lowerBound),
-            range.upperBound
-        )
+        change(camera)
         mapView.setCamera(camera, animated: true)
     }
 
     private func addOverlays(of layer: any MapOverlayLayer) {
-        mapView?.addOverlays(layer.overlays, level: layer.level)
+        guard let mapView else { return }
+        layer.didAttach(to: mapView)
+        mapView.addOverlays(layer.overlays, level: layer.level)
+    }
+
+    private func updateViewport(_ mapView: MKMapView) {
+        visibleRegion = GeoRegion(mapView.visibleMapRect)
+        center = GeoCoordinate(mapView.centerCoordinate)
+        isTurned = abs(mapView.camera.heading) > 0.5 || mapView.camera.pitch > 0.5
     }
 }
 
@@ -77,7 +155,7 @@ extension MapCoordinator: MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-        layers.forEach { $0.visibleMapRectDidChange(mapView.visibleMapRect) }
+        Task { @MainActor in self.updateViewport(mapView) }
     }
 
     func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {

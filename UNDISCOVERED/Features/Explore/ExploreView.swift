@@ -9,7 +9,7 @@ struct ExploreView: View {
     init(dependencies: AppDependencies, isSelected: Bool) {
         self.isSelected = isSelected
         _viewModel = State(initialValue: ExploreViewModel(
-            statistics: dependencies.statistics,
+            discovery: dependencies.discovery,
             location: dependencies.location,
             tracking: dependencies.tracking,
             formatter: dependencies.formatter
@@ -30,14 +30,18 @@ struct ExploreView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         }
         .overlay(alignment: .top) { topBar }
-        .task(id: isSelected) {
-            if isSelected { await viewModel.load() }
-        }
+        // Restarts when the developer tools switch between real and test data.
+        .task(id: viewModel.discovery.showsTestData) { await viewModel.followDiscoveries() }
+        .task(id: viewModel.map.visibleRegion) { await viewModel.refresh() }
+        .modifier(DeveloperToolsAccess(viewModel: viewModel, isSelected: isSelected))
     }
 
     private var topBar: some View {
         HStack(alignment: .top) {
-            TrackingStatusIndicator(state: viewModel.trackingState)
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                TrackingStatusIndicator(state: viewModel.trackingState)
+                if viewModel.discovery.showsTestData { TestDataBadge() }
+            }
             Spacer()
             MapControls(
                 map: viewModel.map,
@@ -45,5 +49,18 @@ struct ExploreView: View {
             )
         }
         .padding(AppSpacing.sm)
+    }
+}
+
+/// Makes sure test discoveries can never be mistaken for real ones.
+private struct TestDataBadge: View {
+    var body: some View {
+        Label("Test data", systemImage: "hammer.fill")
+            .font(AppTypography.label)
+            .foregroundStyle(AppColors.warning)
+            .padding(.horizontal, AppSpacing.sm)
+            .frame(minHeight: AppSize.touchTarget)
+            .mapSurface(radius: AppRadius.control)
+            .accessibilityIdentifier("test-data-badge")
     }
 }

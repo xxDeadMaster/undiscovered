@@ -2,21 +2,23 @@
 
 Explore the real world. Reveal what you've never seen.
 
-A native iPhone app in Swift, SwiftUI, MapKit, Core Location and SwiftData. This is **Phase 1**: the
-foundation. It does not record exploration, unlock cells or draw fog yet, and the app says so.
+A native iPhone app in Swift, SwiftUI, MapKit, Core Location and SwiftData. **Phase 2** covers the
+Earth in fog that opens over discovered hexagonal cells. GPS does not open cells yet: that is Phase 3, and the
+app says so.
 
 - iOS 17.0 or later, iPhone only, portrait
 - Xcode 16 or later (the project uses folder-synchronized groups)
-- No third-party dependencies, no account, no server
+- One dependency, [H3](docs/H3.md), included as source. No account, no server
 
 ## Build without a Mac
 
 `.github/workflows/build.yml` runs on GitHub's macOS runners on every push to `main`, on pull requests, and
-from **Actions > Build and test > Run workflow**. It produces two downloads on the run page:
+from **Actions > Build and test > Run workflow**. It produces three downloads on the run page:
 
 | Artifact | Contents |
 | --- | --- |
-| `UNDISCOVERED-unsigned-ipa` | A Release build for a real iPhone, not signed |
+| `UNDISCOVERED-unsigned-ipa` | The app, built for a real iPhone, not signed |
+| `UNDISCOVERED-dev-unsigned-ipa` | "Undiscovered Dev": the same app plus test tools, installed separately |
 | `test-results` | The test log and a screenshot of every screen |
 
 GitHub counts macOS minutes at a higher rate than Linux for private repositories.
@@ -30,6 +32,11 @@ is kept if you install over the existing app with the same bundle ID and Apple I
 The workflow never needs your Apple ID, certificates or passwords. Do not commit them; `.gitignore` blocks the
 usual file types.
 
+### Test the fog
+
+Your real map stays fully fogged until Phase 3. To see openings, install **Undiscovered Dev** and follow
+[docs/DEVICE-TESTING.md](docs/DEVICE-TESTING.md). Free Apple IDs allow three sideloaded apps at a time.
+
 ## Build with a Mac
 
 Open `UNDISCOVERED.xcodeproj` and run. For a real device, set `DEVELOPMENT_TEAM` and a unique
@@ -40,8 +47,9 @@ Open `UNDISCOVERED.xcodeproj` and run. For a real device, set `DEVELOPMENT_TEAM`
 xcodebuild test -project UNDISCOVERED.xcodeproj -scheme UNDISCOVERED \
   -destination "id=$(scripts/simulator-id.sh)"
 
-# Unsigned IPA at build/UNDISCOVERED-unsigned.ipa
+# Unsigned IPAs in build/
 scripts/package-ipa.sh
+scripts/package-ipa.sh dev
 ```
 
 ## Editing the project

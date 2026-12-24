@@ -13,7 +13,6 @@ struct ExplorationMapView: UIViewRepresentable {
         let mapView = MKMapView()
         mapView.overrideUserInterfaceStyle = .dark
         mapView.showsCompass = false
-        mapView.isPitchEnabled = false
         mapView.accessibilityIdentifier = "exploration-map"
         coordinator.connect(mapView)
         return mapView

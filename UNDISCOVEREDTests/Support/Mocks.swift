@@ -13,14 +13,12 @@ final class MockLocationService: LocationServiceProtocol {
 }
 
 /// Accepts or refuses sessions on demand. Never produces locations.
-struct MockDiscoveryEngine: DiscoveryEngineProtocol {
+struct MockSessionRecorder: SessionRecorderProtocol {
     struct Failure: Error {}
 
-    var availability = DiscoveryEngineAvailability.available
+    var availability = SessionRecorderAvailability.available
     var sessionID = UUID()
     var fails = false
-
-    var events: AsyncStream<DiscoveryEvent> { AsyncStream { $0.finish() } }
 
     func startSession() async throws -> Journey.ID {
         if fails { throw Failure() }
@@ -33,7 +31,7 @@ struct MockDiscoveryEngine: DiscoveryEngineProtocol {
 
 /// In-memory stand-in for every small repository the view models use.
 actor MockRepository: SettingsRepository, StatisticsRepository, JourneyRepository, PlaceRepository,
-    AchievementRepository, ProfileRepository, DataManagementRepository {
+    AchievementRepository, ProfileRepository, DataManagementRepository, DiscoveryRepository {
     struct Failure: Error {}
 
     var settings = TrackingSettings.default
@@ -41,6 +39,8 @@ actor MockRepository: SettingsRepository, StatisticsRepository, JourneyRepositor
     var storedJourneys: [Journey]
     var storedAchievements: [Achievement] = []
     var name = ExplorerProfile.defaultName
+    var cells: [CellID: DiscoveredCell] = [:]
+    private(set) var discoverCallCount = 0
     var fails: Bool
 
     init(stats: ExplorerStats = .empty, journeys: [Journey] = [], fails: Bool = false) {
@@ -49,8 +49,29 @@ actor MockRepository: SettingsRepository, StatisticsRepository, JourneyRepositor
         self.fails = fails
     }
 
+    func setFails(_ fails: Bool) { self.fails = fails }
     func setStats(_ stats: ExplorerStats) { self.stats = stats }
     private func check() throws { if fails { throw Failure() } }
+
+    func discoveredCells() throws -> [DiscoveredCell] { try check(); return Array(cells.values) }
+    func discoveredCellCount() throws -> Int { cells.count }
+    func isDiscovered(_ id: CellID) throws -> Bool { cells[id] != nil }
+    func discover(_ discoveries: [CellDiscovery]) throws -> [CellID] {
+        try check()
+        discoverCallCount += 1
+        return discoveries.filter { cells[$0.cellID] == nil }.map { discovery in
+            cells[discovery.cellID] = DiscoveredCell(
+                id: discovery.cellID, firstDiscoveredAt: discovery.date, lastVisitedAt: nil,
+                discoveryType: discovery.discoveryType, visitCount: 0, areaSquareMeters: discovery.areaSquareMeters
+            )
+            return discovery.cellID
+        }
+    }
+    func markVisited(_ id: CellID, at date: Date) throws {
+        try check()
+        cells[id]?.visitCount += 1
+        cells[id]?.lastVisitedAt = date
+    }
 
     func trackingSettings() throws -> TrackingSettings { try check(); return settings }
     func saveTrackingSettings(_ settings: TrackingSettings) throws { try check(); self.settings = settings }
@@ -90,6 +111,7 @@ actor MockRepository: SettingsRepository, StatisticsRepository, JourneyRepositor
         try check()
         settings = .default
         stats = .empty
+        cells = [:]
         storedJourneys = []
         storedAchievements = []
         name = ExplorerProfile.defaultName
@@ -104,15 +126,23 @@ extension MetricFormatter {
 enum Fixture {
     static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
-    static func cell(_ id: String, visits: Int = 1, area: Double = 100) -> DiscoveredCell {
+    /// The Loop, Chicago.
+    static let chicago = GeoCoordinate(latitude: 41.8781, longitude: -87.6298)
+
+    static func cell(
+        _ id: UInt64, visits: Int = 1, area: Double = 100, type: DiscoveryType = .manualSession
+    ) -> DiscoveredCell {
         DiscoveredCell(
-            id: id, firstDiscoveredAt: date, lastVisitedAt: date,
-            discoveryType: .manualSession, visitCount: visits, areaSquareMeters: area
+            id: CellID(rawValue: id), firstDiscoveredAt: date, lastVisitedAt: visits > 0 ? date : nil,
+            discoveryType: type, visitCount: visits, areaSquareMeters: area
         )
     }
 
-    static func visit(_ id: String, at date: Date = date, journeyID: UUID? = nil) -> CellVisit {
-        CellVisit(cellID: id, date: date, discoveryType: .manualSession, areaSquareMeters: 100, journeyID: journeyID)
+    static func discovery(_ id: UInt64, at date: Date = date, journeyID: UUID? = nil) -> CellDiscovery {
+        CellDiscovery(
+            cellID: CellID(rawValue: id), date: date, discoveryType: .manualSession,
+            areaSquareMeters: 100, journeyID: journeyID
+        )
     }
 
     static func place(_ id: String, _ category: PlaceCategory, at date: Date = date) -> VisitedPlace {

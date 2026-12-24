@@ -7,11 +7,11 @@ final class TrackingTests: XCTestCase {
 
     private func makeController(
         permission: LocationPermissionState = .whenInUse(.precise),
-        engine: any DiscoveryEngineProtocol = MockDiscoveryEngine(),
+        recorder: any SessionRecorderProtocol = MockSessionRecorder(),
         repository: MockRepository = MockRepository()
     ) -> TrackingController {
         TrackingController(
-            location: MockLocationService(permission), engine: engine, settingsRepository: repository
+            location: MockLocationService(permission), recorder: recorder, settingsRepository: repository
         )
     }
 
@@ -25,7 +25,7 @@ final class TrackingTests: XCTestCase {
 
     func testSettingsAffectState() {
         func state(_ settings: TrackingSettings) -> TrackingState {
-            .resolve(permission: allowed, engine: .available, settings: settings, session: .idle)
+            .resolve(permission: allowed, recorder: .available, settings: settings, session: .idle)
         }
         XCTAssertEqual(state(TrackingSettings(manualSessionEnabled: false)), .disabled)
         XCTAssertEqual(state(TrackingSettings(trackingPaused: true)), .paused)
@@ -33,7 +33,7 @@ final class TrackingTests: XCTestCase {
 
     func testFullSessionLifecycle() async throws {
         let id = UUID()
-        let controller = makeController(engine: MockDiscoveryEngine(sessionID: id))
+        let controller = makeController(recorder: MockSessionRecorder(sessionID: id))
         try await controller.startSession()
         XCTAssertEqual(controller.state, .tracking)
         XCTAssertEqual(controller.session, .active(id))
@@ -54,13 +54,13 @@ final class TrackingTests: XCTestCase {
     }
 
     func testRefusedSessionNeverShowsAsTracking() async {
-        let controller = makeController(engine: MockDiscoveryEngine(fails: true))
+        let controller = makeController(recorder: MockSessionRecorder(fails: true))
         await assertThrows { try await controller.startSession() }
         XCTAssertEqual(controller.state, .ready)
     }
 
-    func testShippedEngineCannotStartASession() async {
-        let controller = makeController(engine: UnimplementedDiscoveryEngine())
+    func testShippedRecorderCannotStartASession() async {
+        let controller = makeController(recorder: UnimplementedSessionRecorder())
         XCTAssertEqual(controller.state, .unavailable(.recordingNotImplemented))
         await assertThrows { try await controller.startSession() }
         XCTAssertEqual(controller.session, .idle)

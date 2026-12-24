@@ -14,9 +14,12 @@ final class AppState {
     private(set) var phase: Phase = .launching
 
     @ObservationIgnored private let configuration: DatabaseConfiguration
+    @ObservationIgnored private let testConfiguration: DatabaseConfiguration?
 
-    init(configuration: DatabaseConfiguration) {
+    /// `testConfiguration` holds developer-tool discoveries. Nil when those tools are not built in.
+    init(configuration: DatabaseConfiguration, testConfiguration: DatabaseConfiguration? = nil) {
         self.configuration = configuration
+        self.testConfiguration = testConfiguration
     }
 
     /// A failure is shown to the user. Falling back to temporary storage would silently lose data.
@@ -25,7 +28,11 @@ final class AppState {
         phase = .launching
         do {
             let store = try await PersistenceController.openStore(configuration)
-            let dependencies = AppDependencies.live(store: store)
+            var testStore: LocalStore?
+            if let testConfiguration {
+                testStore = try await PersistenceController.openStore(testConfiguration)
+            }
+            let dependencies = AppDependencies.live(store: store, testStore: testStore)
             try await dependencies.tracking.loadSettings()
             await dependencies.location.refreshPermission()
             phase = .ready(dependencies)

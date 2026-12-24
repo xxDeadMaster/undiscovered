@@ -7,6 +7,7 @@ struct PrivacyView: View {
     init(dependencies: AppDependencies) {
         _viewModel = State(initialValue: PrivacyViewModel(
             dataManagement: dependencies.dataManagement,
+            discovery: dependencies.discovery.real,
             tracking: dependencies.tracking
         ))
     }

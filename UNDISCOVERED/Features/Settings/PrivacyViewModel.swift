@@ -13,9 +13,15 @@ final class PrivacyViewModel {
     private(set) var isDeleting = false
 
     @ObservationIgnored private let dataManagement: any DataManagementRepository
+    @ObservationIgnored private let discovery: any DiscoveryEngineProtocol
     @ObservationIgnored private let tracking: TrackingController
 
-    init(dataManagement: any DataManagementRepository, tracking: TrackingController) {
+    init(
+        dataManagement: any DataManagementRepository,
+        discovery: any DiscoveryEngineProtocol,
+        tracking: TrackingController
+    ) {
+        self.discovery = discovery
         self.dataManagement = dataManagement
         self.tracking = tracking
     }
@@ -29,6 +35,8 @@ final class PrivacyViewModel {
             if tracking.session != .idle { try await tracking.endSession() }
             try await dataManagement.deleteAllData()
             try await tracking.loadSettings()
+            // The map keeps discoveries in memory, so tell it they are gone.
+            try await discovery.reload()
             deletionResult = .deleted
         } catch {
             deletionResult = .failed
